@@ -78,8 +78,8 @@ Every status below reflects **actual on-device hardware verification** on TB710F
 
 All macOS arm64e builds run on GitHub `macos-26` runners (Xcode 26.6, Python 3.13) without committing any Apple binaries, IPSW members, credentials, or signing keys:
 
-1. **`macos-kernel.yml`** — Dispatch with `stage: prelink` to build the native arm64e XNU kernel, all TB710FU static driver archives, `unixnu-wpa_supplicant`, and the prelinked `kernel.macho` (~143 MB) in one run.
-2. **`macos-prelink.yml`** — Re-prelinks an existing `native_run_id` against macOS 27.3 (`26C5035r`).
+1. **`macos-kernel.yml`** defaults to `stage: prelink`. A single macOS job builds the native arm64e XNU kernel, strictly prelinks that kernel, and packages the fileset with `unixnu-wpa_supplicant` and the CoreAudio HAL on branches that include it. Select `native` for a compiler and linker check alone.
+2. **`macos-prelink.yml`** can retry strict prelinking with a completed `stage: native` run that still has its artifact.
 3. **`macos-gpu-addon.yml`** — Builds the zero-Vulkan L3 `NativeMetal` Metal bundle (`AGXMetalA750.bundle` / `gpuaddon.bin`) and trustcache.
 4. **`macos-userdata.yml`** — Builds a clean APFS `data.dbr` seed image with optional local user auto-login provisioning.
 5. **`uefi-firmware.yml`** — Builds the reviewed 3 MiB TB710FU UEFI FD image (`firmware/overlay`).

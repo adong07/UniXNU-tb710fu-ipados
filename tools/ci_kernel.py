@@ -201,6 +201,7 @@ def main():
         status_snapshot(driver, common, source, output / 'status.json')
         print(f'Configured {PROFILE}; output {work}', flush=True)
         return
+    native_input = output / 'native-input.json'
     if args.mode == 'native':
         command(driver + ['fetch'] + common, source, output / 'fetch.log')
         snapshot = status_snapshot(driver, common, source, output / 'status.json')
@@ -218,6 +219,16 @@ def main():
             from unixnu import feeds
             feeds.resolve(ctx)
             import_native_run(args.native_run, ctx, output)
+            provenance = json.loads(native_input.read_text())
+        else:
+            native_result = json.loads((output / 'build-result.json').read_text())
+            if (native_result['stage'] != 'native-only' or native_result['profile'] != PROFILE or
+                    native_result['source_commit'] != actual):
+                raise SystemExit('Strict prelink requires this job\'s verified native build')
+            provenance = {'native_run_id': int(os.environ['GITHUB_RUN_ID']) if 'GITHUB_RUN_ID' in os.environ else None,
+                          'native_run_revision': os.environ.get('GITHUB_SHA'),
+                          'native_sha256': native_result['sha256'],
+                          'configuration_and_patches_match': True, 'native_recompiled': False}
         command(driver + ['build', 'prelink'] + common, source, output / 'build-prelink.log')
     kernel = work / 'kernel/kernel.macho'
     data = kernel.read_bytes()
@@ -243,16 +254,16 @@ def main():
         else:
             integrated = None
     else:
-        # A prelink checkout has the link products but not the native compile
-        # records those verifiers consume. The native run already verified the
-        # exact archives and their force-loads; preserve that evidence and mark
-        # the prelink pass as a reuse rather than re-running an impossible check.
+        if official['inputs']['native_sha256'] != provenance['native_sha256']:
+            raise SystemExit('Strict prelink used a different kernel than the verified native build')
+        native_input.write_text(json.dumps(provenance, indent=2) + '\n')
+        # Carry forward the exact archive and force-load checks from the native build.
         integrated_cdc = json.loads((output / 'usb-cdc-integration.json').read_text())
         live_report = output / 'live-log-integration.json'
         integrated_live = json.loads(live_report.read_text()) if live_report.is_file() else None
         integrated = (json.loads((output / 'source-storage-integration.json').read_text())
                       if ctx.need_config().get('XNU_SOURCE_STORAGE') else None)
-        record['archive_verification'] = 'reused-native-run'
+        record['archive_verification'] = 'reused-native-run' if args.mode == 'reuse-prelink' else 'same-run-native'
     (output / 'usb-cdc-integration.json').write_text(json.dumps(integrated_cdc, indent=2) + '\n')
     record['usb_cdc_transport_linked'] = bool(integrated_cdc.get('linked_into_kernel'))
     record['usb_cdc_integration_report_sha256'] = hashlib.sha256(

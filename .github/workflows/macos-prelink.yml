@@ -1,4 +1,4 @@
-name: TB710FU strict macOS prelink
+name: TB710FU prelink from a saved native run
 on:
   workflow_dispatch:
     inputs:

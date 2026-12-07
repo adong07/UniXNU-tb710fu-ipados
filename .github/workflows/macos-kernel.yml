@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       stage:
-        description: Native compiler/linker check first; prelink also adds the original macOS kernelcache closure
+        description: Prelink builds the native kernel and the strict macOS fileset in one job
         type: choice
-        options: [native, prelink, ufs-source, ufs-bridges, ufs-integrated]
-        default: native
+        options: [prelink, native, ufs-source, ufs-bridges, ufs-integrated]
+        default: prelink
 permissions:
   contents: read
 concurrency:
@@ -191,11 +191,14 @@ jobs:
           path: .work/UniXNU/out/ipsw/*/kernelcache.decompressed
           key: ${{ steps.cache-key.outputs.ipsw-key }}
           fail-on-cache-miss: false
-      - name: Prelink the macOS 27 kernelcache closure
+      - name: Strictly prelink the native kernel from this job
         if: inputs.stage == 'prelink' || inputs.stage == 'ufs-integrated'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/ci_kernel.py prelink
+      - name: Build TB710FU CoreAudio HAL speaker plugin
+        if: (inputs.stage == 'prelink' || inputs.stage == 'ufs-integrated') && hashFiles('scripts/build-tb710fu-audio-hal.py') != ''
+        run: python3 scripts/build-tb710fu-audio-hal.py .work/artifacts/audio-hal arm64e-apple-macos15.0
       - name: Save the verified macOS kernelcache input
         if: success() && (inputs.stage == 'prelink' || inputs.stage == 'ufs-integrated') && steps.restore-kernelcache.outputs.cache-hit != 'true'
         continue-on-error: true
