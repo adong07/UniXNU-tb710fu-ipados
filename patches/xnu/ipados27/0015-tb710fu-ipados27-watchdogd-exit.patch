@@ -14,7 +14,7 @@ index b5633e4..3e1f4a2 100644
  #include <sys/user.h>
  #include <sys/aio_kern.h>
  #include <sys/sysproto.h>
-@@ -1838,6 +1839,49 @@ _proc_is_fatal_reason(os_reason_t reason)
+@@ -1838,6 +1839,34 @@ _proc_is_fatal_reason(os_reason_t reason)
  
  static TUNABLE(bool, panic_on_crash_disabled, "panic_on_crash_disabled", false);
  
@@ -49,7 +49,7 @@ index b5633e4..3e1f4a2 100644
  static bool
  proc_should_trigger_panic(proc_t p, int rv)
  {
-@@ -1846,6 +1896,12 @@ proc_should_trigger_panic(proc_t p, int rv)
+@@ -1846,6 +1881,12 @@ proc_should_trigger_panic(proc_t p, int rv)
  		return true;
  	}
  
