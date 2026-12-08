@@ -37,6 +37,7 @@ archives = [
 ]
 
 [kernel.prelink]
+regression_policy = "scripts/policies/24A446/prelink-regression.json"
 roots = [
   "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
   "com.apple.driver.AppleARMPlatform",

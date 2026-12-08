@@ -90,6 +90,8 @@ def compile_command(record, source, output):
         raise SystemExit('XNU C compilation record does not contain its source argument')
     command += ['-Wall', '-Wextra', '-Werror', '-mgeneral-regs-only',
                 '-I', str(PACKAGE), '-MD', '-MF', str(output.with_suffix('.d'))]
+    target = __import__('kernel_target')
+    command = [f'--target={target.TRIPLE}' if v.startswith('--target=') else v for v in command]
     return command
 
 

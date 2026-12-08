@@ -1,6 +1,7 @@
+0002-window-memory-excluded-ranges.patch
 ../core/0003-tb710fu-kernel-stack-alignment.patch
 ../core/0004-native-4k-bootstrap-pool-9g.patch
-../core/0005-tb710fu-cdc-kernel-log-tap.patch
+0005-tb710fu-ipados27-cdc-kernel-log-tap.patch
 ../core/0006-tb710fu-source-storage-start.patch
 ../core/0007-tb710fu-cdc-start.patch
 ../core/0008-tb710fu-prelink-overlap-no-hint.patch

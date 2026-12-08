@@ -285,7 +285,7 @@ def restored_work_dirs(root):
     base = Path(root) / '.work/UniXNU/out/tb710fu'
     if not base.is_dir():
         return []
-    return [path.parent for path in sorted(base.glob('*/tb710fu_macos/tree'))]
+    return [path.parent for path in sorted(base.glob('*/tb710fu_*/tree'))]
 
 
 def discard(root, work, records, reasons, github_output=None):

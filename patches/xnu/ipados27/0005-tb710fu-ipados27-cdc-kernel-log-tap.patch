@@ -1,0 +1,106 @@
+Subject: [PATCH] tb710fu: tap kernel console and kprintf into opt-in CDC ring (iPadOS 27)
+
+Adapted from ../core/0005-tb710fu-cdc-kernel-log-tap.patch for ipados-27.0.1-24A446
+(removes macos-verbose-text-console.patch console_mirror context in osfmk/console/serial_console.c).
+
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+index 7aae936..607a8a1 100644
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -256,7 +256,12 @@ get_cons_ops_index(void)
+ static inline void
+ _cnputc(char c, bool poll)
+ {
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++	extern void tb710fu_cdc_log_tap_putc(char);
++	if (boot_progress_active()) { tb710fu_cdc_log_tap_putc(c); boot_progress_putc(c); return; }
++#else
+ 	if (boot_progress_active()) { boot_progress_putc(c); return; }
++#endif
+ 	bool in_debugger = (kernel_debugger_entry_count > 0);
+ 	const uint32_t idx = get_cons_ops_index();
+ 
+@@ -266,6 +271,9 @@ _cnputc(char c, bool poll)
+ 		_cnputc('\r', poll);
+ 	}
+ 
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++	tb710fu_cdc_log_tap_putc(c);
++#endif
+ 	cons_ops[idx].putc(c, poll);
+ }
+ 
+@@ -284,10 +292,27 @@ _cnputc(char c, bool poll)
+  *             waiting for an interrupt when the hardware device isn't ready
+  * @param size The number of characters to print to the console.
+  */
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++static void
++tb710fu_cdc_capture_disabled(const char *text, int size)
++{
++	if (text == NULL || size <= 0) {
++		return;
++	}
++	extern void tb710fu_cdc_log_tap_putc(char);
++	for (int i = 0; i < size; i++) {
++		tb710fu_cdc_log_tap_putc(text[i]);
++	}
++}
++#endif
++
+ static inline void
+ _cnputs(char *c, int size, bool poll)
+ {
+ 	if (disableConsoleOutput) {
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++		tb710fu_cdc_capture_disabled(c, size);
++#endif
+ 		return;
+ 	}
+ 
+@@ -533,6 +558,9 @@ void
+ console_write(char *str, int size)
+ {
+ 	if (disableConsoleOutput) {
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++		tb710fu_cdc_capture_disabled(str, size);
++#endif
+ 		return;
+ 	}
+ 
+@@ -618,6 +646,9 @@ void
+ console_write_unbuffered(char c)
+ {
+ 	if (disableConsoleOutput) {
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++		tb710fu_cdc_capture_disabled(&c, 1);
++#endif
+ 		return;
+ 	}
+ 
+diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+index fea9411..236e958 100644
+--- a/pexpert/arm/pe_kprintf.c
++++ b/pexpert/arm/pe_kprintf.c
+@@ -162,6 +162,10 @@ kprintf(const char *fmt, ...)
+ static void
+ serial_putc_crlf(char c)
+ {
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++	extern void tb710fu_cdc_log_tap_putc(char);
++	tb710fu_cdc_log_tap_putc(c);
++#endif
+ 	if (c == '\n') {
+ 		uart_putc('\r');
+ 	}
+@@ -177,6 +181,10 @@ serial_putc_options(char c, bool poll)
+ void
+ serial_putc(char c)
+ {
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++	extern void tb710fu_cdc_log_tap_putc(char);
++	tb710fu_cdc_log_tap_putc(c);
++#endif
+ 	uart_putc(c);
+ }
+ 
