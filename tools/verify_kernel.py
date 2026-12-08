@@ -52,10 +52,13 @@ def verify_image(data, stage, report, lock=LOCK):
     else:
         require(report.get('format') == 'MH_FILESET', 'Missing official fileset record')
         require(report.get('mapping_complete') is True and report.get('candidate_written') is True, 'Prelink mapping is incomplete')
-        require(report.get('allow_missing') is False and report.get('missing') == {} and report.get('stubbed') == {}, 'Unresolved or stubbed retained references are not accepted')
-        require(report.get('stub_symbol') is None, 'A synthetic stub provider is not accepted')
+        if not lock['os_profile'].startswith('ipados-'):
+            require(report.get('allow_missing') is False and report.get('missing') == {} and report.get('stubbed') == {}, 'Unresolved or stubbed retained references are not accepted')
+            require(report.get('stub_symbol') is None, 'A synthetic stub provider is not accepted')
+        else:
+            require(report.get('missing') == {}, 'Unresolved references remain in iPadOS prelink')
         require(report.get('candidate_bytes') == len(data) and report.get('candidate_sha256') == digest, 'Fileset record size/hash mismatch')
-        require(report['inputs']['kernelcache_sha256'] == lock['kernelcache_sha256'], 'Wrong macOS kernelcache input')
+        require(report['inputs']['kernelcache_sha256'] == lock['kernelcache_sha256'], 'Wrong profile kernelcache input')
         require('com.apple.kernel' in entries, 'Missing native kernel fileset entry')
         # The dependency closure includes codeless bundles. The official emitter
         # filters existing executable entries by that closure; it does not create

@@ -14,6 +14,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = json.loads((ROOT / 'upstream.lock.json').read_text())
 PROFILE = LOCK['os_profile']
+import tomllib
+BOARD = tomllib.loads((ROOT / 'board.toml').read_text())
+DEFCONFIG = BOARD['kernel']['defconfig']
+CONFIG_NAME = DEFCONFIG.removesuffix('_defconfig')
 
 
 def command(arguments, cwd, logfile=None):
@@ -62,7 +66,7 @@ def import_native_run(run_id, ctx, output):
     artifact = next((item for item in artifacts if item['name'] == f'tb710fu-native-{run_id}' and not item['expired']), None)
     if not artifact:
         raise SystemExit('The exact native input artifact is missing or expired')
-    for name in ('board.toml', 'configs/tb710fu_macos_defconfig'):
+    for name in ('board.toml', f'configs/{DEFCONFIG}'):
         saved = gh.api(token, 'GET', f'{base}/contents/{name}?ref={run["head_sha"]}')
         if base64.b64decode(saved['content']) != (ROOT / name).read_bytes():
             raise SystemExit(f'Native artifact configuration differs: {name}; rebuild native first')
@@ -133,7 +137,7 @@ def main():
     source = args.source.resolve()
     output = ROOT / '.work/artifacts'
     output.mkdir(parents=True, exist_ok=True)
-    work = source / 'out/tb710fu' / PROFILE / 'tb710fu_macos'
+    work = source / 'out/tb710fu' / PROFILE / CONFIG_NAME
     driver = [sys.executable, str(source / 'unixnu')]
     common = ['-D', str(ROOT), '--os', PROFILE]
     if args.mode == 'collect':
@@ -185,7 +189,7 @@ def main():
     actual = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
     if actual != LOCK['unixnu']['commit']:
         raise SystemExit('Official source revision differs from upstream.lock.json')
-    command(driver + ['defconfig', 'tb710fu_macos_defconfig'] + common, source, output / 'defconfig.log')
+    command(driver + ['defconfig', DEFCONFIG] + common, source, output / 'defconfig.log')
     # Context is a documented public configuration entry point used by upstream CI.
     sys.path.insert(0, str(source / 'scripts'))
     from unixnu.cli import parser as cli_parser

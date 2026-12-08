@@ -1,0 +1,16 @@
+../core/0003-tb710fu-kernel-stack-alignment.patch
+../core/0004-native-4k-bootstrap-pool-9g.patch
+../core/0005-tb710fu-cdc-kernel-log-tap.patch
+../core/0006-tb710fu-source-storage-start.patch
+../core/0007-tb710fu-cdc-start.patch
+../core/0008-tb710fu-prelink-overlap-no-hint.patch
+../core/0009-tb710fu-smp-secondary-reset-vector.patch
+0010-tb710fu-ipados27-services.patch
+../core/0012-tb710fu-lockdown-mode-state-public.patch
+../core/0013-tb710fu-macos-desiredvnodes.patch
+0014-tb710fu-ipados27-panic-cdc.patch
+0015-tb710fu-ipados27-watchdogd-exit.patch
+../gpu-abi/0002-tb710fu-scanout-writecombine.patch
+../gpu-abi/0004-tb710fu-smp-secondary-ttbr-clean.patch
+../gpu-abi/0005-tb710fu-workloop-and-pmap-batch.patch
+../gpu-abi/0007-tb710fu-cpu-idle.patch

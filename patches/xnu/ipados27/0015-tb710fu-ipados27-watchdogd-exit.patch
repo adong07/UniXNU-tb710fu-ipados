@@ -1,0 +1,64 @@
+Subject: [PATCH] tb710fu: do not arm a kernel panic for watchdogd's backend-less exit (iPadOS 27)
+
+Adapted from 0015-tb710fu-watchdogd-critical-exit.patch for XNU_TB710FU_IPADOS27_SERVICES.
+
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index b5633e4..3e1f4a2 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -97,6 +97,7 @@
+ #include <sys/proc_info.h>
+ #include <sys/reason.h>
+ #include <sys/_types/_timeval64.h>
++#include <pexpert/pexpert.h> /* PE_parse_boot_argn() for disable-watchdogd */
+ #include <sys/user.h>
+ #include <sys/aio_kern.h>
+ #include <sys/sysproto.h>
+@@ -1838,6 +1839,49 @@ _proc_is_fatal_reason(os_reason_t reason)
+ 
+ static TUNABLE(bool, panic_on_crash_disabled, "panic_on_crash_disabled", false);
+ 
++#if defined(XNU_TB710FU_IPADOS27_SERVICES) && XNU_TB710FU_IPADOS27_SERVICES
++/*
++ * TB710FU has no AppleARMWatchdogTimer backend behind IOWatchDogTimer.
++ */
++static bool
++tb710fu_watchdogd_exit_is_suppressed(proc_t p, int rv)
++{
++	static int disable_watchdogd = -1;
++
++	if (disable_watchdogd < 0) {
++		unsigned int enabled = 0;
++
++		disable_watchdogd =
++		    (PE_parse_boot_argn("disable-watchdogd", &enabled, sizeof(enabled)) &&
++		    (enabled == 1u)) ? 1 : 0;
++	}
++	if (disable_watchdogd != 1) {
++		return false;
++	}
++	if (strncmp(p->p_name, "watchdogd", sizeof("watchdogd") - 1) != 0 ||
++	    p->p_name[sizeof("watchdogd") - 1] != '\0') {
++		return false;
++	}
++	printf("TB710FU boot-policy: watchdogd critical exit suppressed (rv=0x%x)\n", rv);
++	return true;
++}
++#endif /* XNU_TB710FU_IPADOS27_SERVICES */
++
+ static bool
+ proc_should_trigger_panic(proc_t p, int rv)
+ {
+@@ -1846,6 +1896,12 @@ proc_should_trigger_panic(proc_t p, int rv)
+ 		return true;
+ 	}
+ 
++#if defined(XNU_TB710FU_IPADOS27_SERVICES) && XNU_TB710FU_IPADOS27_SERVICES
++	if (tb710fu_watchdogd_exit_is_suppressed(p, rv)) {
++		return false;
++	}
++#endif
++
+ 	if (panic_on_crash_disabled) {
+ 		printf("panic-on-crash disabled via boot-arg\n");
+ 		return false;

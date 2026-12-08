@@ -1,0 +1,20 @@
+Subject: [PATCH] tb710fu: hook iPadOS 27 OS services after source-storage
+
+Adapted from 0010-tb710fu-macos27-services.patch for ipados-27.0.1-24A446
+(removes the macOS-only native_owner_macos_data_prepare hunk in kern_exec.c).
+
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 67d2f4d..0ac5c71 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -802,6 +802,10 @@ bsd_init(void)
+ 	extern void native_source_storage_start(void);
+ 	native_source_storage_start();
+ #endif
++#if defined(XNU_TB710FU_IPADOS27_SERVICES) && XNU_TB710FU_IPADOS27_SERVICES
++	extern void native_tb710fu_ipados_services_start(void);
++	native_tb710fu_ipados_services_start();
++#endif
+ #if DEVELOPMENT || DEBUG
+ 	native_apfs_load_probe();
+ 	native_mobile_graphics_load_probe();

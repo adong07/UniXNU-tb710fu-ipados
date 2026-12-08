@@ -1,0 +1,25 @@
+# TB710FU iPadOS 27.0.1 (24A446) Milestone M1 kernel configuration.
+# Uses source crypto, source storage (UFS + RamBlock), CDC console, and Legacy GOP display.
+CONFIG_XNU_BUILD_ARCHIVES=y
+CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
+CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y
+CONFIG_XNU_DT_PANIC_REGION=y
+CONFIG_XNU_ARMVIRT_PLATFORM=n
+CONFIG_XNU_EXTRA_LD_ARCHIVES="-Wl,-force_load,{tree}/build/tb710fu-cdc-log/libTb710fuCdcLog.a -Wl,-force_load,{tree}/build/tb710fu-source-storage/libTb710fuSourceStorage.a -Wl,-force_load,{tree}/build/tb710fu-ipados27-services/libTb710fuIpados27Services.a"
+CONFIG_XNU_EXTRA_CFLAGS="-Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override -Wno-ms-bitfield-padding -DXNU_TB710FU_SOURCE_STORAGE=1 -DXNU_TB710FU_CDC=1 -DXNU_TB710FU_IPADOS27_SERVICES=1"
+
+CONFIG_XNU_SOURCE_STORAGE=y
+CONFIG_XNU_NATIVE_UFS=n
+CONFIG_XNU_NATIVE_RAM_BLOCK=y
+CONFIG_XNU_VERIFIED_ROOT_PROBE=n
+CONFIG_XNU_OWNER_ROOT_AUDIT=y
+CONFIG_XNU_OWNER_ROOT_TRUST=y
+CONFIG_XNU_OWNER_CACHE_MOUNT=y
+CONFIG_XNU_OWNER_CACHE_STARTUP=y
+CONFIG_XNU_OWNER_BOOT_MANIFEST=y
+CONFIG_XNU_OWNER_DATA_MOUNT=y
+CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
+CONFIG_XNU_OWNER_DATA_VOLUME_UUID="A7B710F0-8650-4D27-9A01-24A446000001"
+CONFIG_XNU_BOOT_PROGRESS=n
+CONFIG_XNU_NATIVE_ADRENO=n
+CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y

@@ -1,0 +1,111 @@
+Subject: [PATCH] tb710fu: guard NULL panic_info and persist COM5 CDC across panics (iPadOS 27)
+
+Adapted from 0014-tb710fu-panic-cdc-persist.patch for XNU_TB710FU_IPADOS27_SERVICES.
+
+diff --git a/osfmk/arm/model_dep.c b/osfmk/arm/model_dep.c
+index be2252c..721f06d 100644
+--- a/osfmk/arm/model_dep.c
++++ b/osfmk/arm/model_dep.c
+@@ -948,6 +948,13 @@ SavePanicInfo(
+ 	 * and see your PC here, look down a few frames to see your
+ 	 * early-boot panic there.
+ 	 */
++#if defined(XNU_TB710FU_IPADOS27_SERVICES) && XNU_TB710FU_IPADOS27_SERVICES
++	if (!panic_info) {
++		printf("TB710FU boot-policy: no embedded panic header; panic info save skipped\n");
++		return;
++	}
++#endif
++
+ 	while (!panic_info || panic_info->eph_panic_log_offset == 0) {
+ 		// rdar://87170225 (PanicHardening: audit panic code for naked spinloops)
+ 		// rdar://88094367 (Add test hooks for panic at different stages in XNU)
+diff --git a/osfmk/kdp/output_stages/out_shmem.c b/osfmk/kdp/output_stages/out_shmem.c
+index cc8b63f..5aa042e 100644
+--- a/osfmk/kdp/output_stages/out_shmem.c
++++ b/osfmk/kdp/output_stages/out_shmem.c
+@@ -650,6 +650,17 @@ shmem_unmark_as_busy(void)
+ void
+ panic_spin_shmcon(void)
+ {
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++	{
++		extern int  tb710fu_cdc_panic_drain(unsigned milliseconds);
++		extern void tb710fu_cdc_panic_loop(void);
++
++		if (tb710fu_cdc_panic_drain(6000u)) {
++			tb710fu_cdc_panic_loop();
++		}
++	}
++#endif
++
+ 	if (!PE_i_can_has_debugger(NULL)) {
+ 		return;
+ 	}
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index c3b6ac2..fed5fb4 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1370,6 +1370,16 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+ void __attribute__((noinline, optnone))
+ panic_spin_forever(void)
+ {
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++	{
++		extern int  tb710fu_cdc_panic_drain(unsigned milliseconds);
++		extern void tb710fu_cdc_panic_loop(void);
++
++		if (tb710fu_cdc_panic_drain(6000u)) {
++			tb710fu_cdc_panic_loop();
++		}
++	}
++#endif
+ 	for (;;) {
+ #if defined(__arm__) || defined(__arm64__)
+ 		/* On arm32, which doesn't have a WFE timeout, this may not return.  But that should be OK on this path. */
+@@ -1390,6 +1400,13 @@ panic_stackshot_release_lock(void)
+ static void
+ kdp_machine_reboot_type(unsigned int type, uint64_t debugger_flags)
+ {
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++	{
++		extern int tb710fu_cdc_panic_drain(unsigned milliseconds);
++
++		(void)tb710fu_cdc_panic_drain(4000u);
++	}
++#endif
+ 	if ((type == kPEPanicRestartCPU) && (debugger_flags & DEBUGGER_OPTION_SKIP_PANICEND_CALLOUTS)) {
+ 		PEHaltRestart(kPEPanicRestartCPUNoCallouts);
+ 	} else {
+@@ -1544,6 +1561,17 @@ debugger_collect_diagnostics(unsigned int exception, unsigned int code, unsigned
+ 		}
+ 	}
+ 
++#if defined(XNU_TB710FU_CDC) && XNU_TB710FU_CDC
++	{
++		extern int  tb710fu_cdc_panic_drain(unsigned milliseconds);
++		extern void tb710fu_cdc_panic_loop(void);
++
++		if (tb710fu_cdc_panic_drain(6000u)) {
++			tb710fu_cdc_panic_loop();
++		}
++	}
++#endif
++
+ #if CONFIG_KDP_INTERACTIVE_DEBUGGING
+ 	/*
+ 	 * If reboot on panic is enabled and the caller of panic indicated that we should skip
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+index fd449f7..f466519 100644
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -737,8 +737,7 @@ PE_update_panicheader_nestedpanic()
+ 	 * if the panic header pointer is bogus (e.g. someone stomped on it) then bail.
+ 	 */
+ 	if (!panic_info) {
+-		/* if this happens in development then blow up bigly */
+-		assert(panic_info);
++		/* No iBoot panic VRAM region on TB710FU; avoid nested panic so the CDC panic loop stays reachable. */
+ 		return;
+ 	}
+ 

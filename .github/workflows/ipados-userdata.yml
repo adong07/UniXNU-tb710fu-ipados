@@ -1,0 +1,89 @@
+name: TB710FU iPadOS 27 Data seed and userdata root image
+on:
+  workflow_dispatch:
+    inputs:
+      unique_chip_id:
+        description: Device-specific platform seed as hex (from /sys/devices/soc0/serial_number)
+        required: true
+        default: ""
+      data_gib:
+        description: Data volume logical size in GiB (empty derives size fitting unixnu partition)
+        required: false
+        default: ""
+      build_data_seed:
+        description: Build the writable Data seed (data.dbr)
+        type: boolean
+        required: false
+        default: true
+      build_root_image:
+        description: Build the SHNGROOT userdata root image (OS + SystemOS)
+        type: boolean
+        required: false
+        default: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: tb710fu-ipados27-userdata
+  cancel-in-progress: false
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+defaults:
+  run:
+    shell: bash
+jobs:
+  userdata:
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+          path: .work/UniXNU
+          persist-credentials: false
+      - name: Initialize DarwinBoot submodule for packed_ramdisk
+        run: git -C .work/UniXNU submodule update --init --depth 1 -- drivers/DarwinBoot
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - name: Install ipsw tool for AEA decryption if needed
+        run: |
+          set -euo pipefail
+          brew install blacktop/tap/ipsw || true
+          ipsw --version || true
+          df -h .
+      - name: Dry-run and build iPadOS 27 userdata root image
+        if: inputs.build_root_image
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+        run: |
+          set -euo pipefail
+          python3 tools/ci_userdata.py build --unique-chip-id "${UNIXNU_UNIQUE_CHIP_ID}"
+          work=$(cat .work/resolved-work.txt)
+          cp "$work/userdata/userdata-root.img" .work/artifacts/userdata-root.img
+      - name: Build iPadOS 27 Data seed (data.dbr)
+        if: inputs.build_data_seed
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+        run: |
+          set -euo pipefail
+          args=(seed --unique-chip-id "${UNIXNU_UNIQUE_CHIP_ID}")
+          if [ -n "${{ inputs.data_gib }}" ]; then
+            args+=(--data-gib "${{ inputs.data_gib }}")
+          fi
+          python3 tools/ci_userdata.py "${args[@]}"
+      - name: Collect userdata artifacts
+        if: always()
+        run: python3 tools/ci_userdata.py collect
+      - name: Upload iPadOS 27 userdata artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb710fu-ipados27-userdata-${{ github.run_id }}
+          path: .work/artifacts/
+          if-no-files-found: error
+          retention-days: 5

@@ -4,14 +4,14 @@
     "repository": "UniXNU/UniXNU",
     "commit": "0c1bac3d51a3009dca1708b15a5198f4b43d057a"
   },
-  "os_profile": "macos-27.3-26C5035r",
+  "os_profile": "ipados-27.0.1-24A446",
   "uefi": {
     "repository": "UniXNU/uefi-sheng",
     "commit": "66421cb7bb5694843aec8de1ca3d1de4c20cca38",
     "board_reference": "bmk-keyeast/UniXNU-tb710fu@23235249d71604f8a6f743680ef8fd1003fe7189"
   },
   "xnu_commit": "ac9718fb1af618d5ce8678d0dc6e8a58f252216f",
-  "kernelcache_sha256": "d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9",
+  "kernelcache_sha256": "38e6d9fa5f789b8228f4617ef4c6d2a3fd8ab564abdc9b62920f1db53fc1780a",
   "xnu_prelink": {
     "repository": "UniXNU/XnuPrelink",
     "commit": "440589b0c31625f17edf363e24b3c82c51c70bb9",

@@ -104,7 +104,7 @@ def policy_bundle(framework, output):
     if pins['IOStorageFamily'] != STORAGE_PIN:
         raise SystemExit('OS profile storage headers differ from the device source lock')
     policies = ROOT / 'scripts/policies' / profile['ipsw']['build']
-    names = ('OS', 'SystemOS', 'App')
+    names = tuple(w['name'] for w in profile.get('userdata', {}).get('windows', [])) or ('OS', 'SystemOS')
     key = (policies / names[0] / 'trusted-key.bin').read_bytes()
     if (len(key) != 395 or key[:8] != b'VROOTKEY' or not key[8] & 0x80 or
             not key[391] & 1 or key[392:] != bytes((1, 0, 1))):
@@ -162,9 +162,10 @@ def main():
     revision = subprocess.check_output(['git', '-C', str(framework), 'rev-parse', 'HEAD'], text=True).strip()
     if revision != LOCK['unixnu']['commit']:
         raise SystemExit('Framework revision differs from upstream.lock.json')
+    xnu_target = os.environ.get('UNIXNU_XNU_TARGET') or 'ios'
     if (os.environ.get('UNIXNU_XNU_ARCH'), os.environ.get('UNIXNU_IOS_VERSION'),
-            os.environ.get('UNIXNU_XNU_TARGET')) != ('arm64e', '27.0', 'macosx'):
-        raise SystemExit('Run with the pinned macOS 27 profile: arm64e, iOS deployment 27.0, macosx ABI')
+            xnu_target) not in (('arm64e', '27.0', 'ios'), ('arm64e', '27.0', 'macosx')):
+        raise SystemExit('Run with a pinned 27.0 arm64e profile (ios or macosx)')
     adapter = helper('tb710fu_ufs_adapter', ROOT / 'scripts/build-tb710fu-ufs-adapter.py')
     headers = helper('tb710fu_storage_headers', framework / 'scripts/prepare-storage-headers.py')
     target = helper('tb710fu_source_target', framework / 'scripts/kernel_target.py')
@@ -215,13 +216,15 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
                     'bsd': records / 'bsd/DEVELOPMENT/kern_exec.o.json'}
     bsd_sources = {'BootWatchdogPolicy.c'}
     recipes = {name: json.loads(path.read_text().strip().rstrip(',')) for name, path in recipe_paths.items()}
-    osx = output / 'macos-target.h'
-    osx.write_text('#include <TargetConditionals.h>\n#undef TARGET_OS_OSX\n#define TARGET_OS_OSX 1\n')
     includes = [output, output / 'headers/include', verified_root / 'include', virtio_block,
                 tree / '.cache/xnu-work/osfmk']
     flags = ['-DNATIVE_UFS_SOURCE_API=1', '-DNATIVE_VERIFIED_BLOCK=1',
              '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1', '-DNATIVE_VERIFIED_POLICY_HANDOFF=1',
-             '-DTB710FU_UFS_NO_BOOT_OBSERVER=1', '-include', str(osx)]
+             '-DTB710FU_UFS_NO_BOOT_OBSERVER=1']
+    if xnu_target == 'macosx':
+        osx = output / 'macos-target.h'
+        osx.write_text('#include <TargetConditionals.h>\n#undef TARGET_OS_OSX\n#define TARGET_OS_OSX 1\n')
+        flags.extend(['-include', str(osx)])
     patches = (*adapter.PATCHES, ROOT / 'patches/ufs/0003-minimal-source-runtime.patch')
     objcopy = shutil.which('llvm-objcopy') or '/opt/homebrew/opt/llvm/bin/llvm-objcopy'
     objects, inputs, deferred = [], {}, {}

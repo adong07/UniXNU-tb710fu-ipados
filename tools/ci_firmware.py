@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from ci_kernel import ROOT, LOCK, PROFILE, command, status_snapshot
+from ci_kernel import ROOT, LOCK, PROFILE, DEFCONFIG, CONFIG_NAME, command, status_snapshot
 from uefi_fv import inspect
 
 REQUIRED = [
@@ -52,7 +52,7 @@ def main():
     source, uefi = ROOT / '.work/UniXNU', ROOT / '.work/uefi-sheng'
     output = ROOT / '.work/firmware-artifacts'
     output.mkdir(parents=True, exist_ok=True)
-    work = source / 'out/tb710fu' / PROFILE / 'tb710fu_macos'
+    work = source / 'out/tb710fu' / PROFILE / CONFIG_NAME
     if args.mode == 'collect':
         if (work / 'logs').is_dir():
             shutil.copytree(work / 'logs', output / 'logs', dirs_exist_ok=True)
@@ -113,7 +113,7 @@ def main():
         os.environ['UNIXNU_ENABLE_UFS'] = '1'
     driver = [sys.executable, str(source / 'unixnu')]
     common = ['-D', str(ROOT), '--os', PROFILE]
-    command(driver + ['defconfig', 'tb710fu_macos_defconfig'] + common, source, output / 'defconfig.log')
+    command(driver + ['defconfig', DEFCONFIG] + common, source, output / 'defconfig.log')
     if args.lzma:
         # defconfig only writes .config; it does not initialize submodules. DarwinBoot
         # is a gitlink under UniXNU (drivers/DarwinBoot), so initialize exactly that

@@ -42,6 +42,18 @@ REQUIRED_DESKTOP_ARGS = (
     "bt=4",
 )
 
+REQUIRED_IPADOS_M1_ARGS = (
+    "native-source-storage=1",
+    "native-ufs-root=1",
+    "tb710fu-cdc=1",
+    "data-persist=2",
+    "tb710fu-cpufreq=4",
+    "aks=1",
+    "aks-sls=3",
+    "lite=1",
+    "offline-legacy-gop=1",
+)
+
 FORBIDDEN_ARGS = (
     "text-fixup0=",
 )
@@ -88,12 +100,14 @@ def load_boot_args(
     for bad in FORBIDDEN_ARGS:
         if bad in joined:
             raise ValueError(f"Forbidden boot-arg present: {bad}")
+    os_profile = str(data.get("board", {}).get("os_profile", ""))
+    required_args = REQUIRED_IPADOS_M1_ARGS if os_profile.startswith("ipados-") else REQUIRED_DESKTOP_ARGS
     exempt = {str(key) for key in (experimental or ())}
-    unknown = exempt - {req.split("=", 1)[0] for req in REQUIRED_DESKTOP_ARGS}
+    unknown = exempt - {req.split("=", 1)[0] for req in required_args}
     if unknown:
         raise ValueError(
             "experimental names no pinned desktop boot-arg: " + ", ".join(sorted(unknown)))
-    for req in REQUIRED_DESKTOP_ARGS:
+    for req in required_args:
         if req.split("=", 1)[0] in exempt:
             continue
         if req not in ordered:

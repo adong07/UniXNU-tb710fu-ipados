@@ -17,26 +17,26 @@ import hashlib
 import json
 import os
 import shutil
+import stat
+import struct
 import subprocess
 import sys
+import tempfile
+import tomllib
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = json.loads((ROOT / "upstream.lock.json").read_text())
-PROFILE = "macos-27.3-26C5035r"
+PROFILE = LOCK["os_profile"]
+BOARD = tomllib.loads((ROOT / "board.toml").read_text())
+DEFCONFIG = BOARD["kernel"]["defconfig"]
+CONFIG_NAME = DEFCONFIG.removesuffix("_defconfig")
 
-# The Data volume fills the unixnu partition behind the root image. These are the
-# geometry facts the packager and the driver both use:
-#   sgdisk --print /dev/block/sda on the device  -> 4096-byte sectors,
-#   unixnu = LBA 23455144..61390842 (144.71 GiB)
-#   root image 17,603,493,888 B (16.39 GiB) as measured in the SHNGROOT report
-#   sheng-log-reserve default 1024 MiB, plus the driver's 4 MiB image guard
-# The seed's logical size is what matters here: the packed seed is only its
-# metadata, so a 127 GiB volume still packs into a few MiB.
 PARTITION_FIRST_LBA = 23455144
 PARTITION_LAST_LBA = 61390842
 PARTITION_SECTOR = 4096
-ROOT_IMAGE_BYTES = 17603493888
+ROOT_IMAGE_BYTES = 12800000000 if PROFILE.startswith("ipados-") else 17603493888
 LOG_RESERVE_MIB = 1024
 IMAGE_GUARD_MIB = 4
 
@@ -90,14 +90,15 @@ def main():
     ap.add_argument("--data-seed-max-bytes", type=int, default=0,
                     help="refuse a seed larger than this (0 = no limit); the payload FAT "
                          "has only about 9.4 MiB spare in the current baseline")
-    ap.add_argument("--volume-uuid", default="A7B710F0-8650-4D27-9A01-26C5035F0001",
+    ap.add_argument("--volume-uuid",
+                    default="A7B710F0-8650-4D27-9A01-24A446000001" if PROFILE.startswith("ipados-") else "A7B710F0-8650-4D27-9A01-26C5035F0001",
                     help="fixed APFS Data volume UUID matching CONFIG_XNU_OWNER_DATA_VOLUME_UUID")
     args = ap.parse_args()
     source = args.source.resolve()
     output = ROOT / ".work/artifacts"
     output.mkdir(parents=True, exist_ok=True)
 
-    work = source / "out/tb710fu" / PROFILE / "tb710fu_macos"
+    work = source / "out/tb710fu" / PROFILE / CONFIG_NAME
     driver = [sys.executable, str(source / "unixnu")]
     common = ["-D", str(ROOT), "--os", PROFILE]
 
@@ -137,7 +138,7 @@ def main():
         build_data_seed(args, source, ctx.work, output, env, common, driver)
         return
 
-    command(driver + ["defconfig", "tb710fu_macos_defconfig"] + common, source, output / "defconfig.log")
+    command(driver + ["defconfig", DEFCONFIG] + common, source, output / "defconfig.log")
     sys.path.insert(0, str(source / "scripts"))
     from unixnu.cli import parser as cli_parser
     from unixnu.config import Context
@@ -239,36 +240,27 @@ def build_data_seed(args, source, work, output, env, common, driver):
             sys.stderr.write(log.read_text(errors="replace")[-4000:])
             raise SystemExit("data seed grow failed")
     else:
-        # make-macos-data-seed.py is the tool the macOS profile names
-        # (payload.runtime.data_seed_tool). It takes the OS disk image directly,
-        # attaches it read-only itself, builds the APFS OwnerData container from
-        # /System/Library/Templates/Data and packs the result as DBRDISK1. Using it
-        # keeps one implementation of the volume layout and the packing format.
-        #
-        # It must run as root: the Data template keeps its owners, and it writes
-        # with them. The runner allows passwordless sudo.
-        make = source / "scripts" / "make-macos-data-seed.py"
-        if not make.is_file():
-            raise SystemExit(f"seed tool missing: {make}")
         build = os.environ.get("UNIXNU_BUILD") or PROFILE.rsplit("-", 1)[-1]
-        # seed-data-grow.py, called by the seed tool, makes its scratch directory
-        # under <framework>/build. That path exists in a developer working tree but
-        # not in a fresh clone, and the grow step then fails with FileNotFoundError
-        # on the directory itself. Create it rather than patching the pinned script.
         (source / "build").mkdir(parents=True, exist_ok=True)
-        cmd = [sys.executable, str(make), str(os_image), str(seed),
-               "--gib", str(gib), "--skip-setup", "--volume-uuid", args.volume_uuid]
-        if dh:
-            cmd += ["--user", args.data_user]
-            if args.auto_login:
-                cmd += ["--auto-login"]
-        log = output / "data-seed-build.log"
-        with log.open("w") as s:
-            r = subprocess.run(["sudo", "-E", *[str(c) for c in cmd]], cwd=source,
-                               stdout=s, stderr=subprocess.STDOUT, env=env)
-        if r.returncode:
-            sys.stderr.write(log.read_text(errors="replace")[-6000:])
-            raise SystemExit("data seed build failed")
+        if PROFILE.startswith("ipados-"):
+            build_ipados_data_seed(source, os_image, seed, gib, build, args.volume_uuid, output, env)
+        else:
+            make = source / "scripts" / "make-macos-data-seed.py"
+            if not make.is_file():
+                raise SystemExit(f"seed tool missing: {make}")
+            cmd = [sys.executable, str(make), str(os_image), str(seed),
+                   "--gib", str(gib), "--skip-setup", "--volume-uuid", args.volume_uuid]
+            if dh:
+                cmd += ["--user", args.data_user]
+                if args.auto_login:
+                    cmd += ["--auto-login"]
+            log = output / "data-seed-build.log"
+            with log.open("w") as s:
+                r = subprocess.run(["sudo", "-E", *[str(c) for c in cmd]], cwd=source,
+                                   stdout=s, stderr=subprocess.STDOUT, env=env)
+            if r.returncode:
+                sys.stderr.write(log.read_text(errors="replace")[-6000:])
+                raise SystemExit("data seed build failed")
 
     if not seed.is_file():
         raise SystemExit("data.dbr missing after seed build")
@@ -298,6 +290,126 @@ def build_data_seed(args, source, work, output, env, common, driver):
     (output / "data-seed.json").write_text(json.dumps(record, indent=2) + "\n")
     shutil.copy2(seed, output / "data.dbr")
     print(json.dumps(record, indent=2), flush=True)
+
+
+def _fletcher64(data):
+    lo = hi = 0
+    for (word,) in struct.iter_unpack("<I", data):
+        lo = (lo + word) % 0xFFFFFFFF
+        hi = (hi + lo) % 0xFFFFFFFF
+    c0 = 0xFFFFFFFF - ((lo + hi) % 0xFFFFFFFF)
+    c1 = 0xFFFFFFFF - ((lo + c0) % 0xFFFFFFFF)
+    return struct.pack("<II", c0, c1)
+
+
+def _set_apfs_volume_uuid(raw_path, new_uuid):
+    data = bytearray(Path(raw_path).read_bytes())
+    if data[32:36] != b"NXSB":
+        raise SystemExit(f"{raw_path}: no APFS container superblock")
+    size = struct.unpack_from("<I", data, 36)[0]
+    found = set()
+    for block in range(0, len(data) - size + 1, size):
+        if data[block + 32:block + 36] != b"APSB" or _fletcher64(data[block + 8:block + size]) != data[block:block + 8]:
+            continue
+        found.add(bytes(data[block + 240:block + 256]))
+        data[block + 240:block + 256] = new_uuid.bytes
+        data[block:block + 8] = _fletcher64(data[block + 8:block + size])
+    if len(found) != 1:
+        raise SystemExit(f"{raw_path}: expected one APFS volume, found {len(found)}")
+    Path(raw_path).write_bytes(bytes(data))
+
+
+def _merge_plist(mount, home, name, values):
+    import plistlib
+    path = mount / home / "Library/Preferences" / (name + ".plist")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = plistlib.loads(path.read_bytes()) if path.is_file() else {}
+    content.update(values)
+    path.write_bytes(plistlib.dumps(content, fmt=plistlib.FMT_BINARY))
+    path.chmod(0o644)
+
+
+def build_ipados_data_seed(source, os_image, seed, gib, build, volume_uuid, output, env):
+    import plistlib
+    sys.path.insert(0, str(source / "drivers/DarwinBoot/Test"))
+    import packed_ramdisk
+
+    with tempfile.TemporaryDirectory(prefix="ipados-seed-", dir=seed.parent) as td:
+        td_path = Path(td)
+        os_mount = td_path / "os-mount"
+        os_mount.mkdir()
+        attached_os = plistlib.loads(subprocess.check_output(
+            ["hdiutil", "attach", "-readonly", "-nobrowse", "-noverify",
+             "-mountpoint", str(os_mount), "-plist", str(os_image)]))
+        os_dev = attached_os["system-entities"][0]["dev-entry"]
+        raw = td_path / "seed.cdr"
+        try:
+            src_var = os_mount / "private/var"
+            if not (os_mount / "sbin/launchd").is_file() or not src_var.is_dir():
+                raise SystemExit("OS image is not a valid IPSW OS volume")
+            subprocess.run(["hdiutil", "create", "-size", "32m", "-layout", "NONE",
+                            "-fs", "APFS", "-volname", "Data", "-type", "UDTO", str(raw)], check=True)
+            mount = td_path / "data-mount"
+            mount.mkdir()
+            attached_data = plistlib.loads(subprocess.check_output(
+                ["hdiutil", "attach", "-nobrowse", "-owners", "off",
+                 "-mountpoint", str(mount), "-plist", str(raw)]))
+            data_dev = attached_data["system-entities"][0]["dev-entry"]
+            try:
+                for current, dirs, files in os.walk(src_var, followlinks=False):
+                    dirs[:] = [name for name in dirs if name != "staged_system_apps"]
+                    dest = mount / Path(current).relative_to(src_var)
+                    dest.mkdir(exist_ok=True)
+                    dest.chmod(stat.S_IMODE(Path(current).stat().st_mode))
+                    for name in list(dirs) + files:
+                        src, dst = Path(current) / name, dest / name
+                        if src.is_symlink():
+                            dst.symlink_to(os.readlink(src))
+                            if name in dirs:
+                                dirs.remove(name)
+                        elif src.is_file():
+                            shutil.copy2(src, dst)
+                for name in ("keybags", "mobile/tmp", "tmp", "run", "containers/Bundle",
+                             "containers/Data/System", "containers/Shared/SystemGroup", "containers/Temp"):
+                    (mount / name).mkdir(parents=True, exist_ok=True)
+                (mount / "tmp").chmod(0o1777)
+                _merge_plist(mount, "mobile", "com.apple.purplebuddy", dict(
+                    SetupDone=True, SetupFinishedAllSteps=True, SetupVersion=11, daemonizeNeedsToRun=False))
+                _merge_plist(mount, "mobile", "com.apple.purplebuddy.notbackedup", {
+                    name: False for name in (
+                        "ShouldRunDiagnosticsMiniBuddy", "ShouldRunHSA2MiniBuddy",
+                        "ShouldRunKeychainSyncMiniBuddy", "ShouldRunMesaMiniBuddy",
+                        "ShouldRunPaymentMiniBuddy", "ShouldRunStandardMiniBuddy", "SilentICDPUpgrade")})
+                _merge_plist(mount, "mobile", "com.apple.managedconfiguration.notbackedup",
+                             dict(LockdownActivationIndicatesCloudConfigurationAvailable=False))
+                _merge_plist(mount, "mobile", "com.apple.springboard", dict(
+                    BKNoWatchdogs=True, FBLaunchWatchdogExceptions={"com.apple.purplebuddy": 100.0},
+                    MCForceShowCloudConfigurationUI=False))
+                _merge_plist(mount, "mobile", "com.apple.migration", dict(
+                    LastSystemVersion=build, DMUserDataDisposition=dict(SyntheticDidUpgrade=False, buildVersion=build)))
+                for home in ("root", "mobile"):
+                    for name in ("backboardd", ".GlobalPreferences"):
+                        _merge_plist(mount, home, name, dict(
+                            CAEnableDeepFramebuffer=False, CAEnableFramebufferCompression=False,
+                            CAEnableIOSurfaceCompression=False))
+            finally:
+                subprocess.run(["hdiutil", "detach", data_dev], check=True)
+        finally:
+            subprocess.run(["hdiutil", "detach", os_dev], check=True)
+
+        _set_apfs_volume_uuid(raw, uuid.UUID(volume_uuid))
+        base = td_path / "base.dbr"
+        packed_ramdisk.pack(raw, base)
+        candidate = td_path / "grown.dbr"
+        log = output / "data-seed-build.log"
+        with log.open("w") as s:
+            r = subprocess.run([sys.executable, str(source / "scripts/seed-data-grow.py"),
+                                "--gib", str(gib), str(base), str(candidate)],
+                               cwd=source, stdout=s, stderr=subprocess.STDOUT, env=env)
+        if r.returncode:
+            sys.stderr.write(log.read_text(errors="replace")[-6000:])
+            raise SystemExit("data seed grow failed")
+        candidate.replace(seed)
 
 
 def os_disk_image(args, source, work):
