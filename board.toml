@@ -10,7 +10,7 @@ description = "Lenovo TB710FU: iPadOS 27.0.1 (24A446) M1 bring-up (UFS APFS + CD
 example = false
 
 [components]
-include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "GopFramebuffer", "AppleKeyStoreState", "RamBlock"]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "GopFramebuffer", "AppleKeyStoreState"]
 
 [kernel]
 defconfig = "tb710fu_ipados27_defconfig"
@@ -35,9 +35,6 @@ archives = [
   "build-gop-legacy-display-27.py",
   "build-fileset-release-reference.py --tree . --lto",
 ]
-
-[kernel.embedded_components]
-RamBlock = "build-tb710fu-source-storage-archive.py"
 
 [kernel.prelink]
 regression_policy = "scripts/policies/24A446/prelink-regression.json"
