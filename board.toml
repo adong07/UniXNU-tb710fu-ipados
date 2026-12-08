@@ -159,7 +159,7 @@ lba_bytes = 4096
 #                       instead of requiring one 5 GiB free run.
 # Evidence: docs/MEMORY_MAP_8GB.md, scripts/check-tb710fu-memory-map.py
 [payload]
-size_mib = 86
+size_mib = 72
 kernel_args = [
   "-v",
   "serial=3",
@@ -207,15 +207,19 @@ partially-occluded-display = 0
 [adt.defaults.u32]
 sleep-disabled = 1
 vmm-present = 1
-kern.maxvnodes = 32768
+"kern.maxvnodes" = 32768
 
 [adt.chosen.u32]
 kernel-ctrr-to-be-enabled = 0
 
-[adt.buttons]
+[adt.buttons.string]
 compatible = "buttons"
 device_type = "buttons"
+
+[adt.buttons.strings]
 button-names = ["hold", "voldown", "volup"]
+
+[adt.buttons.u32]
 home-button-type = 2
 
 [payload.adt]

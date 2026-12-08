@@ -1,0 +1,272 @@
+name: TB710FU iPadOS 27 boot payload packer
+on:
+  workflow_dispatch:
+    inputs:
+      adt_bytes:
+        description: Exact byte size of locally built hardware kernel.macho.adt
+        required: true
+        default: "14204"
+      fat_size_mib:
+        description: Payload FAT32 size in MiB (must fit inside 81 MiB vendor_boot budget)
+        required: true
+        default: "72"
+      kernel_run_id:
+        description: Successful ipados-kernel workflow run ID
+        required: true
+        default: "48002428518"
+      userdata_run_id:
+        description: Successful ipados-userdata workflow run ID
+        required: true
+        default: "47985116882"
+permissions:
+  contents: read
+  actions: read
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+defaults:
+  run:
+    shell: bash
+jobs:
+  pack:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check out pinned UniXNU
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+          path: .work/UniXNU
+          persist-credentials: false
+      - name: Check out pinned uefi-sheng (for BootShim)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/uefi-sheng
+          ref: 66421cb7bb5694843aec8de1ca3d1de4c20cca38
+          path: .work/uefi-sheng
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - name: Restore Homebrew bottle cache
+        id: restore-brew
+        continue-on-error: true
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-bottles-macos26-llvm-lld-mtools-dtc-unifdef-v1
+      - name: Install llvm and mtools
+        run: |
+          set -euo pipefail
+          brew install llvm mtools
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          df -h .
+      - name: Download kernel-ufs.lzma and root-policies.bin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .work/dl-kernel
+          gh run download "${{ inputs.kernel_run_id }}" \
+            -R "${{ github.repository }}" \
+            -n "tb710fu-ipados27-kernel-${{ inputs.kernel_run_id }}" \
+            -p "kernel/kernel-ufs.lzma" \
+            -p "kernel/kernel.macho" \
+            -p "source-storage/root-policies.bin" \
+            -D .work/dl-kernel
+          ls -lh .work/dl-kernel/kernel .work/dl-kernel/source-storage
+      - name: Download data.dbr from userdata run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .work/dl-userdata
+          gh run download "${{ inputs.userdata_run_id }}" \
+            -R "${{ github.repository }}" \
+            -n "tb710fu-ipados27-userdata-${{ inputs.userdata_run_id }}" \
+            -p "data.dbr" \
+            -p "data-seed.json" \
+            -D .work/dl-userdata
+          ls -lh .work/dl-userdata
+      - name: Build BootShim, fetch 24A446 TrustCache, and pack FAT32 payload
+        run: |
+          set -euo pipefail
+          mkdir -p .work/pack-out .work/pack-stage/EFI/UniXNU/Payloads .work/scratch-shim
+          python3 - <<'PY'
+          import hashlib, json, lzma, os, pathlib, shutil, struct, subprocess, sys, textwrap, tomllib
+          from types import SimpleNamespace
+
+          root = pathlib.Path('.').resolve()
+          unixnu = root / '.work/UniXNU'
+          uefi = root / '.work/uefi-sheng'
+          out = root / '.work/pack-out'
+          stage = root / '.work/pack-stage'
+          payloads = stage / 'EFI/UniXNU/Payloads'
+          adt_bytes = int("${{ inputs.adt_bytes }}")
+          fat_size_mib = int("${{ inputs.fat_size_mib }}")
+          assert 36 <= fat_size_mib <= 80, f"fat_size_mib out of safe bounds: {fat_size_mib}"
+
+          sys.path.insert(0, str(unixnu / 'scripts'))
+          from unixnu import bootimg, ipsw
+
+          # 1. Compile 192-byte BootShim.bin
+          shim = bootimg.compile_shim(uefi, 0xA7100000, 0x300000, True, root / '.work/scratch-shim')
+          assert len(shim) == 192 and shim[56:60] == b'ARM\x64', f"Unexpected shim len={len(shim)}"
+          (out / 'BootShim.bin').write_bytes(shim)
+
+          # 2. Fetch StaticTrustCache + Cryptex1,SystemTrustCache from pinned 24A446 IPSW
+          profile = tomllib.loads((unixnu / 'profiles/os/ipados-27.0.1-24A446/profile.toml').read_text())
+          ctx = SimpleNamespace(
+              board=profile,
+              out_root=root / '.work/ipsw-cache',
+              option_text=lambda *_: None,
+          )
+          source = ipsw.Ipsw(ctx)
+          static_tc = source.extract('StaticTrustCache')
+          system_tc = source.extract('Cryptex1,SystemTrustCache')
+          trust_bundle = out / 'kernel.macho.trustcache'
+          subprocess.run([
+              sys.executable, str(unixnu / 'scripts/bundle-ipsw-trust.py'),
+              str(trust_bundle), str(static_tc), str(system_tc)
+          ], check=True)
+          shutil.copy2(trust_bundle, payloads / 'kernel.macho.trustcache')
+
+          # 3. Verify and fix LZMA_ALONE uncompressed size header bytes [5:13]
+          raw_kernel = (root / '.work/dl-kernel/kernel/kernel.macho').read_bytes()
+          lzma_data = bytearray((root / '.work/dl-kernel/kernel/kernel-ufs.lzma').read_bytes())
+          assert lzma_data[0] == 0x5D, f"Unexpected LZMA prop byte: {lzma_data[0]:#x}"
+          dict_sz = struct.unpack_from('<I', lzma_data, 1)[0]
+          lzma_data[5:13] = struct.pack('<Q', len(raw_kernel))
+          dec = lzma.LZMADecompressor(
+              format=lzma.FORMAT_RAW,
+              filters=[{'id': lzma.FILTER_LZMA1, 'lc': 3, 'lp': 0, 'pb': 2, 'dict_size': dict_sz}],
+          )
+          check_raw = dec.decompress(bytes(lzma_data[13:]))
+          assert dec.eof and not dec.unused_data and check_raw == raw_kernel, "LZMA roundtrip mismatch"
+          (payloads / 'kernel.macho').write_bytes(lzma_data)
+
+          # 4. Stage root-policies.bin and data.dbr
+          vroot_src = root / '.work/dl-kernel/source-storage/root-policies.bin'
+          vroot_bytes = vroot_src.read_bytes()
+          assert vroot_bytes[:8] == b'VROOTB01', "Invalid root-policies.bin"
+          shutil.copy2(vroot_src, payloads / 'kernel.macho.vroot')
+
+          seed_src = root / '.work/dl-userdata/data.dbr'
+          seed_meta = json.loads((root / '.work/dl-userdata/data-seed.json').read_text())
+          seed_sha = hashlib.sha256(seed_src.read_bytes()).hexdigest()
+          assert seed_sha == seed_meta['seed_sha256'], "data.dbr sha256 mismatch"
+          shutil.copy2(seed_src, payloads / 'scratch-data.img')
+
+          # 5. Deterministic contiguous placeholder ADT (exact byte length of local ADT)
+          assert adt_bytes >= 64
+          marker = b'TB710FU_ADT_PLACEHOLDER_REPLACE!'
+          placeholder = marker + bytes((i * 131 + 17) & 0xff for i in range(adt_bytes - len(marker)))
+          (payloads / 'kernel.macho.adt').write_bytes(placeholder)
+
+          # 6. unixnu.toml
+          sys.path.insert(0, str(root / 'tools'))
+          import tb710fu_bootargs
+          boot_args = tb710fu_bootargs.load_boot_args(root / 'board.toml')
+          install_args = boot_args + ' data-reset=1'
+          assert len(install_args.encode()) < 1016
+          (stage / 'EFI/UniXNU/unixnu.toml').write_text(textwrap.dedent(f'''
+            version = 1
+            [boot]
+            timeout = 3
+            default = "xnu"
+            [kits]
+            autoload = false
+            [[entry]]
+            id = "xnu"
+            title = "TB710FU iPadOS 27 (24A446)"
+            type = "xnu"
+            path = "Payloads/kernel.macho"
+            initrd = "Payloads/scratch-data.img"
+            args = "{boot_args}"
+            [[entry]]
+            id = "install"
+            title = "Install and boot (reset Data)"
+            confirm = "ERASE all iPadOS user data and install again?"
+            confirm_titles = ["Erase Data and boot"]
+            confirm_args = ["data-reset=1"]
+            type = "xnu"
+            path = "Payloads/kernel.macho"
+            initrd = "Payloads/scratch-data.img"
+            args = "{boot_args}"
+            [[entry]]
+            id = "reset"
+            title = "Restart"
+            type = "action"
+            action = "reset"
+            [[entry]]
+            id = "shutdown"
+            title = "Power off"
+            type = "action"
+            action = "shutdown"
+            [[entry]]
+            id = "tools"
+            title = "Tools"
+            type = "action"
+            action = "tools"
+          ''').lstrip(), encoding='utf-8')
+
+          # 7. Format FAT32 and copy ADT FIRST so it stays contiguous
+          fat_img = out / 'payload-fat.img'
+          env = dict(os.environ, MTOOLS_SKIP_CHECK='1', TZ='UTC')
+          sectors = fat_size_mib * 2048
+          subprocess.run(['mformat', '-C', '-F', '-T', str(sectors), '-v', 'UNIXNU', '-N', '53484e47', '-i', str(fat_img), '::'], env=env, check=True)
+          subprocess.run(['mmd', '-i', str(fat_img), '::/EFI', '::/EFI/UniXNU', '::/EFI/UniXNU/Payloads'], env=env, check=True)
+          # Copy placeholder ADT first to guarantee contiguous clusters
+          for rel in (
+              'EFI/UniXNU/Payloads/kernel.macho.adt',
+              'EFI/UniXNU/unixnu.toml',
+              'EFI/UniXNU/Payloads/kernel.macho.vroot',
+              'EFI/UniXNU/Payloads/kernel.macho.trustcache',
+              'EFI/UniXNU/Payloads/scratch-data.img',
+              'EFI/UniXNU/Payloads/kernel.macho',
+          ):
+              subprocess.run(['mcopy', '-i', str(fat_img), '-m', str(stage / rel), '::/' + rel], env=env, check=True)
+
+          # Verify FAT32 geometry and contiguous placeholder ADT
+          subprocess.run([sys.executable, str(root / 'tools/check_payload_fat.py'), str(fat_img)], check=True)
+          fat_bytes = fat_img.read_bytes()
+          cnt = fat_bytes.count(placeholder)
+          assert cnt == 1, f"Expected exact 1 contiguous placeholder ADT occurrence, got {cnt}"
+          adt_offset = fat_bytes.index(placeholder)
+
+          report = {
+              'bootshim_sha256': hashlib.sha256(shim).hexdigest(),
+              'bootshim_bytes': len(shim),
+              'payload_fat_sha256': hashlib.sha256(fat_bytes).hexdigest(),
+              'payload_fat_bytes': len(fat_bytes),
+              'fat_size_mib': fat_size_mib,
+              'adt_placeholder_offset': adt_offset,
+              'adt_bytes': adt_bytes,
+              'adt_placeholder_sha256': hashlib.sha256(placeholder).hexdigest(),
+              'kernel_lzma_sha256': hashlib.sha256(lzma_data).hexdigest(),
+              'kernel_lzma_bytes': len(lzma_data),
+              'kernel_raw_bytes': len(raw_kernel),
+              'kernel_raw_sha256': hashlib.sha256(raw_kernel).hexdigest(),
+              'vroot_sha256': hashlib.sha256(vroot_bytes).hexdigest(),
+              'trustcache_sha256': hashlib.sha256(trust_bundle.read_bytes()).hexdigest(),
+              'trustcache_bytes': trust_bundle.stat().st_size,
+              'data_seed_sha256': seed_sha,
+              'data_seed_bytes': seed_src.stat().st_size,
+              'boot_args': boot_args,
+          }
+          (out / 'pack-report.json').write_text(json.dumps(report, indent=2) + '\n')
+          print(json.dumps(report, indent=2))
+          PY
+      - name: Upload packed boot payload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb710fu-ipados27-bootpack-${{ github.run_id }}
+          path: .work/pack-out/
+          if-no-files-found: error
+          retention-days: 5
