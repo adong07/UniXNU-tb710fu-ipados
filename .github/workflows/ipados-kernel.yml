@@ -144,6 +144,9 @@ jobs:
         with:
           path: .work/UniXNU/out/feeds
           key: ${{ steps.cache-key.outputs.feeds-key }}
+      - name: Verify and bind 24A446 thread KPI anchors
+        if: inputs.stage == 'prelink'
+        run: python3 scripts/bind-24a446-thread-anchors.py
       - name: Strictly prelink iPadOS 27 kernel fileset
         if: inputs.stage == 'prelink'
         env:
