@@ -21,6 +21,11 @@ extern "C" __attribute__((weak)) bool native_adreno_fences(uint32_t *submitted, 
     return false;
 }
 
+/* iPadOS 27 (24A446) swap request layout from scripts/legacy-display-24A446.json. */
+extern "C" __attribute__((weak)) const unsigned native_legacy_request_layout[6] = {
+    17u, 81u, 984u, 996u, 1008u, 2944u,
+};
+
 /* Weak M1 fallbacks for optional arm64e weak_import symbols when drivers/patches
  * are not linked in iPadOS 27 M1. Stronger definitions in M2 archives override. */
 extern "C" {
@@ -59,11 +64,6 @@ __attribute__((weak)) void native_gpu_trace_record(uint32_t event, uint32_t pid,
     (void)values;
     (void)count;
 }
-
-/* iPadOS 27 (24A446) swap request layout from scripts/legacy-display-24A446.json. */
-__attribute__((weak)) const unsigned native_legacy_request_layout[6] = {
-    17u, 81u, 984u, 996u, 1008u, 2944u,
-};
 
 /* Optional SoftwareAES telemetry counters referenced by BootWatchdogPolicy.c. */
 __attribute__((weak)) volatile uint32_t native_aes_kat_status = 0;
