@@ -36,6 +36,9 @@ archives = [
   "build-fileset-release-reference.py --tree . --lto",
 ]
 
+[kernel.embedded_components]
+RamBlock = "build-tb710fu-source-storage-archive.py"
+
 [kernel.prelink]
 regression_policy = "scripts/policies/24A446/prelink-regression.json"
 roots = [
