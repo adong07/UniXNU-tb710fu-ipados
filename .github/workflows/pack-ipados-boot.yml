@@ -76,9 +76,6 @@ jobs:
           gh run download "${{ inputs.kernel_run_id }}" \
             -R "${{ github.repository }}" \
             -n "tb710fu-ipados27-kernel-${{ inputs.kernel_run_id }}" \
-            -p "kernel/kernel-ufs.lzma" \
-            -p "kernel/kernel.macho" \
-            -p "source-storage/root-policies.bin" \
             -D .work/dl-kernel
           ls -lh .work/dl-kernel/kernel .work/dl-kernel/source-storage
       - name: Download data.dbr from userdata run
@@ -90,9 +87,8 @@ jobs:
           gh run download "${{ inputs.userdata_run_id }}" \
             -R "${{ github.repository }}" \
             -n "tb710fu-ipados27-userdata-${{ inputs.userdata_run_id }}" \
-            -p "data.dbr" \
-            -p "data-seed.json" \
             -D .work/dl-userdata
+          rm -f .work/dl-userdata/userdata-root.img
           ls -lh .work/dl-userdata
       - name: Build BootShim, fetch 24A446 TrustCache, and pack FAT32 payload
         run: |
